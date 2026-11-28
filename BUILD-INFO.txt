@@ -2,10 +2,11 @@
 
 Written by build.sh. Inputs are captured after patching, outputs after packaging.
 
-Built      2026-11-10T05:41:26Z, linkage dynamic
-Repo HEAD  030daee7618eb830ca94b675847f26324ceeadb3
-build.sh   sha256 61de80334abae18120d042ae9192c759d8c446cb05cf70c629fcc9390ee34557
+Built      2026-11-28T10:50:26Z, linkage dynamic
+Repo HEAD  7d1715ac60fae3712059f0ca802eddb0dbad5a82
+build.sh   sha256 59a9476b15a7350863f07f10bb1c97dd93936da557defe1ceeecc5be4080b7af
 patches/av1-delayed-rap.patch  sha256 0a660e8f3ce01da075ff98ca036be27439a609c89c0e2c182fc8f216ed552e0c
+patches/dca-dialnorm-drc.patch  sha256 8c0a6f252b5d7e9c32ee531c5a8c88aedc9fc5736f41842fe3fd04d0dbdd41f4
 patches/dca-xll-x-heights.patch  sha256 93c02010f24fde8ea17d86f7dfa98f26cc6c2096a17fbea59b7b3a8eacc1ffbb
 patches/h264-colour-per-sps.patch  sha256 b02e07e4529027bb5562f0835716899d50bcfffbb65ac1709a8f8de4b0e1f102
 patches/h2645-alternative-transfer-cvs.patch  sha256 04a9f3b626a3fa4e5ffdc04458620778bc014eeb6a98ad74d0340d96888a10f3
@@ -41,7 +42,7 @@ perl       v5.34.1
 
 ## Sources (tag, commit, hash of the changes the patch functions made)
 FFmpeg n8.1.3 1041abdc962f4cc4f394aa8de9dc5236c0c3b9e7
-  changes sha256 ab55bd79b30b1fd757650fcec5b72f8e66389586a82b5ebad334621ec6c1e6bd: libavcodec/av1_parser.c libavcodec/dca_xll.c libavcodec/dca_xll.h libavcodec/dcadec.c libavcodec/dcadec.h libavcodec/h2645_sei.c libavcodec/h2645_sei.h libavcodec/h264_slice.c libavcodec/hevc/hevcdec.c libavcodec/libdav1d.c libavcodec/mlpdec.c libavcodec/pcm-bluray.c libavcodec/pcm-dvd.c libavcodec/pgssubdec.c libavcodec/vc1_parser.c libavcodec/videotoolbox.c libavfilter/vf_yadif_videotoolbox.m libavformat/Makefile libavformat/av1.c libavformat/av1.h libavformat/demux.c libavformat/internal.h libavformat/isom_tags.c libavformat/matroskadec.c libavformat/mov.c libavformat/movenc.c libavformat/movenc.h libavformat/mpeg.c libavformat/mpegts.c libavutil/hwcontext_videotoolbox.c libavutil/hwcontext_videotoolbox.h
+  changes sha256 c66bf275178386342be7574e1c8b587580eaa7d6711f42d3d9756c2ff2aa28aa: libavcodec/av1_parser.c libavcodec/dca_core.c libavcodec/dca_core.h libavcodec/dca_exss.c libavcodec/dca_exss.h libavcodec/dca_syncwords.h libavcodec/dca_xll.c libavcodec/dca_xll.h libavcodec/dcadec.c libavcodec/dcadec.h libavcodec/h2645_sei.c libavcodec/h2645_sei.h libavcodec/h264_slice.c libavcodec/hevc/hevcdec.c libavcodec/libdav1d.c libavcodec/mlpdec.c libavcodec/pcm-bluray.c libavcodec/pcm-dvd.c libavcodec/pgssubdec.c libavcodec/vc1_parser.c libavcodec/videotoolbox.c libavfilter/vf_yadif_videotoolbox.m libavformat/Makefile libavformat/av1.c libavformat/av1.h libavformat/demux.c libavformat/internal.h libavformat/isom_tags.c libavformat/matroskadec.c libavformat/mov.c libavformat/movenc.c libavformat/movenc.h libavformat/mpeg.c libavformat/mpegts.c libavutil/hwcontext_videotoolbox.c libavutil/hwcontext_videotoolbox.h
 dav1d 1.5.4 54706fc6bc0cdecab7e9593974a4039cc038fca7
   unmodified
 zimg release-3.0.6 f819b14e8f39d1282400b0d9543e8ef73c1b2bbd
@@ -62,66 +63,66 @@ xros-arm64: --prefix=<repo>/build/thin/xros-arm64 --enable-cross-compile --targe
 xrsimulator-arm64: --prefix=<repo>/build/thin/xrsimulator-arm64 --enable-cross-compile --target-os=darwin --arch=arm64 --cc=/usr/bin/clang --extra-cflags='-arch arm64 -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/XRSimulator.platform/Developer/SDKs/XRSimulator27.2.sdk -target arm64-apple-xros1.0-simulator -fno-common -DHAVE_FORK=0 -gline-tables-only -I<repo>/build/dav1d-thin/xrsimulator-arm64/include -I<repo>/build/zimg-thin/xrsimulator-arm64/include -I<repo>/build/zvbi-thin/xrsimulator-arm64/include' --extra-ldflags='-arch arm64 -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/XRSimulator.platform/Developer/SDKs/XRSimulator27.2.sdk -target arm64-apple-xros1.0-simulator -Wl,-headerpad_max_install_names -L<repo>/build/dav1d-thin/xrsimulator-arm64/lib -L<repo>/build/zimg-thin/xrsimulator-arm64/lib -lc++ -L<repo>/build/zvbi-thin/xrsimulator-arm64/lib -liconv' --enable-neon --metalcc='xcrun -sdk xrsimulator metal -target air64-apple-xros1.0-simulator' --metallib='xcrun -sdk xrsimulator metallib' --disable-static --enable-shared --enable-pic --enable-optimizations --disable-stripping --disable-debug --disable-autodetect --disable-doc --disable-programs --disable-devices --disable-outdevs --disable-indevs --disable-avdevice --enable-avfilter --enable-swscale --disable-encoders --disable-muxers --disable-bsfs --disable-network --disable-protocols --disable-d3d11va --disable-dxva2 --disable-vaapi --disable-vdpau --disable-gray --disable-iconv --disable-bzlib --disable-linux-perf --disable-symver --disable-swscale-alpha --enable-avcodec --enable-avformat --enable-avutil --enable-swresample --enable-libzimg --enable-libzvbi --disable-filters --enable-filter=buffer --enable-filter=buffersink --enable-filter=format --enable-filter=scale --enable-filter=zscale --enable-filter=tonemap --enable-filter=colorspace --enable-filter=abuffer --enable-filter=abuffersink --enable-filter=aformat --enable-filter=aresample --enable-filter=dialoguenhance --enable-filter=pan --enable-filter=acompressor --enable-filter=alimiter --enable-filter=bwdif --enable-filter=yadif --enable-filter=idet --enable-filter=fieldmatch --enable-filter=decimate --enable-filter=yadif_videotoolbox --enable-filter=hwupload --enable-metal --enable-videotoolbox --enable-audiotoolbox --enable-libdav1d --enable-protocol=file --enable-protocol=pipe --enable-protocol=data --disable-demuxers --enable-demuxer=hls --enable-demuxer=matroska --enable-demuxer=mov --enable-demuxer=mpegts --enable-demuxer=mpegps --enable-demuxer=avi --enable-demuxer=flv --enable-demuxer=h264 --enable-demuxer=asf --enable-demuxer=hevc --enable-demuxer=aac --enable-demuxer=ac3 --enable-demuxer=eac3 --enable-demuxer=flac --enable-demuxer=ogg --enable-demuxer=wav --enable-demuxer=mp3 --enable-demuxer=srt --enable-demuxer=ass --enable-demuxer=data --enable-demuxer=sup --enable-demuxer=webvtt --enable-demuxer=mpegvideo --enable-demuxer=m4v --enable-demuxer=dts --enable-demuxer=truehd --enable-demuxer=loas --enable-demuxer=rm --enable-demuxer=vobsub --disable-decoders --enable-decoder=h264 --enable-decoder=hevc --enable-decoder=vp8 --enable-decoder=vp9 --enable-decoder=av1 --enable-decoder=libdav1d --enable-decoder=mpeg2video --enable-decoder=mpeg4 --enable-decoder=vc1 --enable-decoder=qtrle --enable-decoder=msmpeg4v1 --enable-decoder=msmpeg4v2 --enable-decoder=msmpeg4v3 --enable-decoder=wmv1 --enable-decoder=wmv2 --enable-decoder=wmv3 --enable-decoder=flv --enable-decoder=vp6 --enable-decoder=vp6a --enable-decoder=vp6f --enable-decoder=wmav1 --enable-decoder=wmav2 --enable-decoder=wmapro --enable-decoder=wmalossless --enable-decoder=wmavoice --enable-decoder=rv10 --enable-decoder=rv20 --enable-decoder=rv30 --enable-decoder=rv40 --enable-decoder=cook --enable-decoder=atrac3 --enable-decoder=sipr --enable-decoder=ralf --enable-decoder=ra_144 --enable-decoder=ra_288 --enable-decoder=h263 --enable-decoder=amrnb --enable-decoder=amrwb --enable-decoder=theora --enable-decoder=pcm_dvd --enable-decoder=aac --enable-decoder=aac_latm --enable-decoder=ac3 --enable-decoder=eac3 --enable-decoder=flac --enable-decoder=mp3float --enable-decoder=opus --enable-decoder=vorbis --enable-decoder=truehd --enable-decoder=mlp --enable-decoder=dca --enable-decoder=alac --enable-decoder=pcm_s16le --enable-decoder=pcm_s24le --enable-decoder=pcm_f32le --enable-decoder=nellymoser --enable-decoder=adpcm_swf --enable-decoder=speex --enable-decoder=pcm_s16be --enable-decoder=pcm_u8 --enable-decoder=pcm_alaw --enable-decoder=pcm_mulaw --enable-decoder=pcm_bluray --enable-decoder=mp2float --enable-decoder=ass --enable-decoder=srt --enable-decoder=subrip --enable-decoder=movtext --enable-decoder=dvdsub --enable-decoder=dvbsub --enable-decoder=pgssub --enable-decoder=webvtt --enable-decoder=libzvbi_teletext --disable-parsers --enable-parser=aac --enable-parser=aac_latm --enable-parser=ac3 --enable-parser=flac --enable-parser=h264 --enable-parser=hevc --enable-parser=mpegaudio --enable-parser=mpeg4video --enable-parser=mpegvideo --enable-parser=opus --enable-parser=vorbis --enable-parser=vp8 --enable-parser=vp9 --enable-parser=av1 --enable-parser=dca --enable-parser=mlp --enable-parser=vc1 --enable-parser=dvbsub --enable-parser=dvdsub --enable-bsf=aac_adtstoasc --enable-bsf=h264_mp4toannexb --enable-bsf=hevc_mp4toannexb --enable-bsf=extract_extradata --enable-bsf=dca_core --enable-muxer=mp4 --enable-muxer=mov --enable-muxer=hls --enable-encoder=flac --enable-encoder=eac3 --enable-encoder=aac --enable-encoder=alac --enable-encoder=pcm_s16le --enable-encoder=pcm_s24le
 
 ## Shipped binaries (sha256)
-a70117d13476be622938e32c99780a60af85888e971ce16dbee4ddac1dec81dd  Sources/AetherLibavcodec.xcframework/ios-arm64_x86_64-simulator/AetherLibavcodec.framework/AetherLibavcodec
-23f1eb779b27c3daf5480908bf7c0ba24323e53e0b8b0fdce16930f42e347d55  Sources/AetherLibavcodec.xcframework/ios-arm64/AetherLibavcodec.framework/AetherLibavcodec
-0ec25a13155fac9912dc279e7baf2cf702a553c6dfb09f0d3a436b74325d2b24  Sources/AetherLibavcodec.xcframework/macos-arm64_x86_64/AetherLibavcodec.framework/Versions/A/AetherLibavcodec
-1526ab9ce2eb4581d843c3390cf93e3e6445e0c459cdc1604f1aa007cb08449e  Sources/AetherLibavcodec.xcframework/tvos-arm64_x86_64-simulator/AetherLibavcodec.framework/AetherLibavcodec
-b1a9dce524e160a1659dfe72880245fe08c12ad0d7731abffaee81905d5e7e51  Sources/AetherLibavcodec.xcframework/tvos-arm64/AetherLibavcodec.framework/AetherLibavcodec
-255f76b097b4e2cd91da9c5d2e8691af9f285ac84aa8a690522748423be6240f  Sources/AetherLibavcodec.xcframework/xros-arm64-simulator/AetherLibavcodec.framework/AetherLibavcodec
-c8179c785fc84d33b7012ff4636218ebf3806fd0a3f2b7faa2fb5152b037de84  Sources/AetherLibavcodec.xcframework/xros-arm64/AetherLibavcodec.framework/AetherLibavcodec
-dd65602852d38fa01bd4c1398082f01cefba5de3bc489b403d8691fc91bbfc16  Sources/AetherLibavfilter.xcframework/ios-arm64_x86_64-simulator/AetherLibavfilter.framework/AetherLibavfilter
-aad75ac8f3a83a4bd93e006866da86f823d23ad780343ec43792cd39d2cd3739  Sources/AetherLibavfilter.xcframework/ios-arm64/AetherLibavfilter.framework/AetherLibavfilter
-c136854350d9dc0961187c7e902e1c0a34261f5b2592d049ee32de99f46a1ff9  Sources/AetherLibavfilter.xcframework/macos-arm64_x86_64/AetherLibavfilter.framework/Versions/A/AetherLibavfilter
-aea47b88ea95e68217c45272d44e6f6530eac5851b6a52aa74d5753bd46425ba  Sources/AetherLibavfilter.xcframework/tvos-arm64_x86_64-simulator/AetherLibavfilter.framework/AetherLibavfilter
-471ad069b6b0cd7de29b11065facb91e56e68bc7df16816e4ea0bfb33cee7327  Sources/AetherLibavfilter.xcframework/tvos-arm64/AetherLibavfilter.framework/AetherLibavfilter
-4776b0d3175aa85753d486e4b81cba8556f070ba7ce2a580f90f33d7d0890900  Sources/AetherLibavfilter.xcframework/xros-arm64-simulator/AetherLibavfilter.framework/AetherLibavfilter
-e5e03de083a8c93e1c6378b3f21210d435f6b26e4b1927322d97ebc310a5ca42  Sources/AetherLibavfilter.xcframework/xros-arm64/AetherLibavfilter.framework/AetherLibavfilter
-6c98827290f1d63ffa5ee97cf4f67601f9ba299bfed190d738a2922d2ec775e8  Sources/AetherLibavformat.xcframework/ios-arm64_x86_64-simulator/AetherLibavformat.framework/AetherLibavformat
-4b599391aac063d0069488e48b1bd5ac26245b22b3b563b2581883d24372170d  Sources/AetherLibavformat.xcframework/ios-arm64/AetherLibavformat.framework/AetherLibavformat
-3b2514fe427dd6f570f0d436d416b34673aa140b333bf20ad1b5b7b1b18099fc  Sources/AetherLibavformat.xcframework/macos-arm64_x86_64/AetherLibavformat.framework/Versions/A/AetherLibavformat
-472273817e22808a639595f3f4633312cca5ef16e1f5e266d7739479210d4e53  Sources/AetherLibavformat.xcframework/tvos-arm64_x86_64-simulator/AetherLibavformat.framework/AetherLibavformat
-4e729cfa25af894e974ccbcd6ba75a0e66501fbf0c99af376c650fca9af0d355  Sources/AetherLibavformat.xcframework/tvos-arm64/AetherLibavformat.framework/AetherLibavformat
-daba05f3c4fdb2359dfed188240fd83601bbd9819cef74739c6c3157715f5137  Sources/AetherLibavformat.xcframework/xros-arm64-simulator/AetherLibavformat.framework/AetherLibavformat
-26e003206a375bd857c6af855be10a63f82a0c4ac38b6b96a7643a74444eef47  Sources/AetherLibavformat.xcframework/xros-arm64/AetherLibavformat.framework/AetherLibavformat
-3fc9c0771965fa0842815712231f0638b2188c7002da9e851d2e3b953e9a2787  Sources/AetherLibavutil.xcframework/ios-arm64_x86_64-simulator/AetherLibavutil.framework/AetherLibavutil
-8ba9e3e5b5360bd14ba3f71b10cc7809cadf6a08fbda768a39d590f94e55b710  Sources/AetherLibavutil.xcframework/ios-arm64/AetherLibavutil.framework/AetherLibavutil
-917b3e8fdac2cf4eb119a1c39156a0498663e75322c3e35e9001220205641ada  Sources/AetherLibavutil.xcframework/macos-arm64_x86_64/AetherLibavutil.framework/Versions/A/AetherLibavutil
-39ce458f49269895528624477e07b58f29aa314160fcc14c2c626fa2395604ca  Sources/AetherLibavutil.xcframework/tvos-arm64_x86_64-simulator/AetherLibavutil.framework/AetherLibavutil
-f269a28d87829b96cc9dea23225165991b5eb6f659519d8ab4e56b6f49d46d1b  Sources/AetherLibavutil.xcframework/tvos-arm64/AetherLibavutil.framework/AetherLibavutil
-275a57e4affdfb838da642698ae6dea8adb0fad38d830e6117df9c483232639c  Sources/AetherLibavutil.xcframework/xros-arm64-simulator/AetherLibavutil.framework/AetherLibavutil
-ac2b0f61093493d1c57182460d564dc449e9999f4cfbd264ae3061087c6a9901  Sources/AetherLibavutil.xcframework/xros-arm64/AetherLibavutil.framework/AetherLibavutil
-3cd3fcbc22e8944aea4a05910cbaf638186385ccd035beae4918705ad8ceec1d  Sources/AetherLibdav1d.xcframework/ios-arm64_x86_64-simulator/AetherLibdav1d.framework/AetherLibdav1d
-ddd8776cee909bfaed77cb82fa5b15d14982bd2ce694428ab1f6836d01f298e6  Sources/AetherLibdav1d.xcframework/ios-arm64/AetherLibdav1d.framework/AetherLibdav1d
-f2d68c94d89f80e40de1c3f8242ecb96576dde0d091d11de50b4a3dc03564312  Sources/AetherLibdav1d.xcframework/macos-arm64_x86_64/AetherLibdav1d.framework/Versions/A/AetherLibdav1d
-5fe9223f7b4c3207f20994dd5391a43d1abfa5634d7906df7654d7b1d7a9252c  Sources/AetherLibdav1d.xcframework/tvos-arm64_x86_64-simulator/AetherLibdav1d.framework/AetherLibdav1d
-35f789af44253758e149dce18da846a25c0c10a3e0fe4556a28c58e706a8009b  Sources/AetherLibdav1d.xcframework/tvos-arm64/AetherLibdav1d.framework/AetherLibdav1d
-e8d7b82c0731e91d898f3aa04776426211b5460b6df553a8466cf3da6aef2fc2  Sources/AetherLibdav1d.xcframework/xros-arm64-simulator/AetherLibdav1d.framework/AetherLibdav1d
-ba7a799a1018fe6166ae69b0b63728fb70a79a6d47644a4cd7d142d7a4d459ab  Sources/AetherLibdav1d.xcframework/xros-arm64/AetherLibdav1d.framework/AetherLibdav1d
-214b5dabde74262379d781ab3cd73024c3698b3888d1252fbd170e7f44926ddb  Sources/AetherLibswresample.xcframework/ios-arm64_x86_64-simulator/AetherLibswresample.framework/AetherLibswresample
-c626fb46894551eb47c55c80a622f791dcbd66f9f692bfab962caaf1bddc5211  Sources/AetherLibswresample.xcframework/ios-arm64/AetherLibswresample.framework/AetherLibswresample
-b4457320a617f62644b8638645fd5761f8752435d55c87e6541141b7cc5c904e  Sources/AetherLibswresample.xcframework/macos-arm64_x86_64/AetherLibswresample.framework/Versions/A/AetherLibswresample
-cb93e225202c70792f57d42be9856bf67a42fcfd5706b1df1d6261b6de359ebc  Sources/AetherLibswresample.xcframework/tvos-arm64_x86_64-simulator/AetherLibswresample.framework/AetherLibswresample
-d6ea9cb5d7724e348be95f6c0cf2ecfb89750488a228ea479232df3498ff02a4  Sources/AetherLibswresample.xcframework/tvos-arm64/AetherLibswresample.framework/AetherLibswresample
-26f399b65a9f79eaca20c410028ff8d55eeafcbcb4202bd862d8d0bd0cf3f50d  Sources/AetherLibswresample.xcframework/xros-arm64-simulator/AetherLibswresample.framework/AetherLibswresample
-2b524230f063cc2b201e9be1cdb967e7827f23bc45c2c0dcd7eb7ace333a408e  Sources/AetherLibswresample.xcframework/xros-arm64/AetherLibswresample.framework/AetherLibswresample
-207e89852b54e814b655161e35bcb4f8018e684814b7ef5e4695958152aefe55  Sources/AetherLibswscale.xcframework/ios-arm64_x86_64-simulator/AetherLibswscale.framework/AetherLibswscale
-7c6f2546c06401b1eb7c37cef2b4f6055ca3a006c094ba596b15b06bd117c59d  Sources/AetherLibswscale.xcframework/ios-arm64/AetherLibswscale.framework/AetherLibswscale
-b38c78f33824d09ff7b247a21e94297d8a48a5a6d709b3b894e900a49fe63ae2  Sources/AetherLibswscale.xcframework/macos-arm64_x86_64/AetherLibswscale.framework/Versions/A/AetherLibswscale
-20f869895059e8644656eec4441cf9fb86e88284287332b17ea33825401fabb4  Sources/AetherLibswscale.xcframework/tvos-arm64_x86_64-simulator/AetherLibswscale.framework/AetherLibswscale
-e86a9fa6fe80322b351d9278a6d9ae5ac50f579aa19faefa4886081417c9a5cf  Sources/AetherLibswscale.xcframework/tvos-arm64/AetherLibswscale.framework/AetherLibswscale
-42b96f00de0949b41dc639057fb373694ea78d02fdd0b67a1b3d3fa37dc6f5c3  Sources/AetherLibswscale.xcframework/xros-arm64-simulator/AetherLibswscale.framework/AetherLibswscale
-b4648991b704b174be81fda95f5af55308b92a88766438fa2d836b1abb122d5d  Sources/AetherLibswscale.xcframework/xros-arm64/AetherLibswscale.framework/AetherLibswscale
-88731cac323cf2b6d9e80b139e32f3e0952944ffd293d003ce802d54ce74b650  Sources/AetherLibzimg.xcframework/ios-arm64_x86_64-simulator/AetherLibzimg.framework/AetherLibzimg
-2ad1597cb3116fc764e915c5601b3d0ff2b5313f12c23046ac6ac27b494310da  Sources/AetherLibzimg.xcframework/ios-arm64/AetherLibzimg.framework/AetherLibzimg
-c12a4a15fb6705bf0f17c9fe86091a5ca0f79430fed1fc617a9e23ad2ae5af32  Sources/AetherLibzimg.xcframework/macos-arm64_x86_64/AetherLibzimg.framework/Versions/A/AetherLibzimg
-974cc84f8af8ca9ff398d56e9e88247e79bd93776ca437f7d62548f99c3e212b  Sources/AetherLibzimg.xcframework/tvos-arm64_x86_64-simulator/AetherLibzimg.framework/AetherLibzimg
-637e7ca4fddfb75105c30f146afcf6b14f5cbcffba203150a00fa2ee881eb19d  Sources/AetherLibzimg.xcframework/tvos-arm64/AetherLibzimg.framework/AetherLibzimg
-f6370a4993ba70697afd51e74f8bb7a673371a1e6be868869808e4dc860317f7  Sources/AetherLibzimg.xcframework/xros-arm64-simulator/AetherLibzimg.framework/AetherLibzimg
-dbe8a840432907c22cc40ec644737935e058a98301a593bdb157cf8b6472eeba  Sources/AetherLibzimg.xcframework/xros-arm64/AetherLibzimg.framework/AetherLibzimg
-6a8deaac8d1738bb7c7ebf2d9df0cf50c1c02fad6ffb8dfa5e4e12af0b53230b  Sources/AetherLibzvbi.xcframework/ios-arm64_x86_64-simulator/AetherLibzvbi.framework/AetherLibzvbi
-cee8c0a34ba26d57a44853df5317876ece1c26cf047459cee3ee1356ff5f2285  Sources/AetherLibzvbi.xcframework/ios-arm64/AetherLibzvbi.framework/AetherLibzvbi
-6327deec4e12de1584b7c7722979c9a794c1fa66b34d6cda2f2ee93add4ed255  Sources/AetherLibzvbi.xcframework/macos-arm64_x86_64/AetherLibzvbi.framework/Versions/A/AetherLibzvbi
-7099d958dd87c976a06ed6c8bc1b7e1dd7348f97706d1679b527fb6c1bc531eb  Sources/AetherLibzvbi.xcframework/tvos-arm64_x86_64-simulator/AetherLibzvbi.framework/AetherLibzvbi
-399d933a4c3143d753d573729a464b05e530d5b0faaa1a4ab417fd58225fa78c  Sources/AetherLibzvbi.xcframework/tvos-arm64/AetherLibzvbi.framework/AetherLibzvbi
-a44959d27d67a281f010a07dacbfca9ce2fa82b6ce6298e7e6d918a2c81052cd  Sources/AetherLibzvbi.xcframework/xros-arm64-simulator/AetherLibzvbi.framework/AetherLibzvbi
-4ccf31d54e778760fdef91439e611fb37092074e876cb4ae98268eac9f5a43a1  Sources/AetherLibzvbi.xcframework/xros-arm64/AetherLibzvbi.framework/AetherLibzvbi
+3fce1edb6d3dcec328a37f0c675f6201479c1c0f1eda848829e013d899e3a871  Sources/AetherLibavcodec.xcframework/ios-arm64_x86_64-simulator/AetherLibavcodec.framework/AetherLibavcodec
+a35929d48677e90ff8f82425bd5d0342fa936e5b3928eb011220ba8e68de3faf  Sources/AetherLibavcodec.xcframework/ios-arm64/AetherLibavcodec.framework/AetherLibavcodec
+913ea7f8d6a3900c2a8b38298b87f636af6dc8273f164b33337dc8234c8597e0  Sources/AetherLibavcodec.xcframework/macos-arm64_x86_64/AetherLibavcodec.framework/Versions/A/AetherLibavcodec
+d776a2f7313844db037958393042a5339e2f0e540c91d119e0ca211651992f02  Sources/AetherLibavcodec.xcframework/tvos-arm64_x86_64-simulator/AetherLibavcodec.framework/AetherLibavcodec
+ba8e516eac000a2b6d80513386cad44165cd3d6bafbf8fa68496fa151beedb76  Sources/AetherLibavcodec.xcframework/tvos-arm64/AetherLibavcodec.framework/AetherLibavcodec
+8283c1d5393ec701569bdbb2db135b46b238ff2c279883fbf6645f199f5c3ffa  Sources/AetherLibavcodec.xcframework/xros-arm64-simulator/AetherLibavcodec.framework/AetherLibavcodec
+e9cd6827eedb26109f42faf46a939976b9dc4d8cdd70791b408ed51fac6e5137  Sources/AetherLibavcodec.xcframework/xros-arm64/AetherLibavcodec.framework/AetherLibavcodec
+a607fa6baa9c8724135b866c8bd10fa58b5c9899733b3a7601028f1366b10e61  Sources/AetherLibavfilter.xcframework/ios-arm64_x86_64-simulator/AetherLibavfilter.framework/AetherLibavfilter
+87616278861f841a79a5f2340b8852e37b19ed169352d58cb9956fb9e7bf5acb  Sources/AetherLibavfilter.xcframework/ios-arm64/AetherLibavfilter.framework/AetherLibavfilter
+65d3cf58de70e2b2b5ca6a7822fd041e2c6e12c1672be2504df41a0eb8711742  Sources/AetherLibavfilter.xcframework/macos-arm64_x86_64/AetherLibavfilter.framework/Versions/A/AetherLibavfilter
+bf08bb7bdb98bd08211ae97a3f184a20fb237c67ec249b378fdce80133ab8427  Sources/AetherLibavfilter.xcframework/tvos-arm64_x86_64-simulator/AetherLibavfilter.framework/AetherLibavfilter
+ec9f1cf8feca61396265bdb23ddcb8816f90bd65db7754da5443dfa76b620e62  Sources/AetherLibavfilter.xcframework/tvos-arm64/AetherLibavfilter.framework/AetherLibavfilter
+651f01885d1b1bcef560d2306afd327191658a3497aa60f0bb175c1c2ad2d994  Sources/AetherLibavfilter.xcframework/xros-arm64-simulator/AetherLibavfilter.framework/AetherLibavfilter
+bcbba2dcfab2fbebf4d67316fa12cb258d029059793a3e42b7e748e3a03622ad  Sources/AetherLibavfilter.xcframework/xros-arm64/AetherLibavfilter.framework/AetherLibavfilter
+057ad60c785c264554fda8e358692623eba1d48c029876affaf9cb09bef96c77  Sources/AetherLibavformat.xcframework/ios-arm64_x86_64-simulator/AetherLibavformat.framework/AetherLibavformat
+8a7cbbaebd3a198f69f81acf235bd501f588c61c8367570b63ca218e777eb078  Sources/AetherLibavformat.xcframework/ios-arm64/AetherLibavformat.framework/AetherLibavformat
+276e6255883e057aa0e35f86470d24015c8a3e590b3560b7a40a32d09d681077  Sources/AetherLibavformat.xcframework/macos-arm64_x86_64/AetherLibavformat.framework/Versions/A/AetherLibavformat
+3995357764d552c3c4e4a74da5e3f74895f77d0ed3b8c12507732bc13a03ff9b  Sources/AetherLibavformat.xcframework/tvos-arm64_x86_64-simulator/AetherLibavformat.framework/AetherLibavformat
+f23da3b7f6a6ba4f83943e161aa13b5fff979ed748810614e9608a489f3f5ac1  Sources/AetherLibavformat.xcframework/tvos-arm64/AetherLibavformat.framework/AetherLibavformat
+8bc87128ef076f9e264bb39796f81e656f28d273657670aa54cd7d836380b224  Sources/AetherLibavformat.xcframework/xros-arm64-simulator/AetherLibavformat.framework/AetherLibavformat
+ea23f75b0f8de86b7cae239c44c7517072c5938e82dc9eef0e73415c47f8cd19  Sources/AetherLibavformat.xcframework/xros-arm64/AetherLibavformat.framework/AetherLibavformat
+c3bbce0735f0c76b7f52e30334520706b8adee32c758131bc098b82fa01cad28  Sources/AetherLibavutil.xcframework/ios-arm64_x86_64-simulator/AetherLibavutil.framework/AetherLibavutil
+828a97a1b7f46e52de6ab55eb67a7db5a3e824acc7926e57a5c5d065b731204a  Sources/AetherLibavutil.xcframework/ios-arm64/AetherLibavutil.framework/AetherLibavutil
+328671c7a16305b5cad3c7214ada31ff7b1c4f3098e3f50a601212c0aaa9f975  Sources/AetherLibavutil.xcframework/macos-arm64_x86_64/AetherLibavutil.framework/Versions/A/AetherLibavutil
+c1e2a4a4c039827e1ed354dcabb3860c98216ca0c6ddb3e4e67e4f34c19eab37  Sources/AetherLibavutil.xcframework/tvos-arm64_x86_64-simulator/AetherLibavutil.framework/AetherLibavutil
+807b8a59ed02f5442cc22adf4d1749c62f4ed5b6f5b5362e1eb2b05f3bc31e23  Sources/AetherLibavutil.xcframework/tvos-arm64/AetherLibavutil.framework/AetherLibavutil
+59f14c944d827f8920a322da7e23c67415e03b3f158df5fa4c85ce383e81a3b0  Sources/AetherLibavutil.xcframework/xros-arm64-simulator/AetherLibavutil.framework/AetherLibavutil
+7d867968c41c5d64cfcdb4ba1395867596b0feb9fe7e153d8a19d71a55ca9003  Sources/AetherLibavutil.xcframework/xros-arm64/AetherLibavutil.framework/AetherLibavutil
+4edf59395f63c53526a162d809b719570f4c5d10ba47e25525a84ac8ea2cf8fd  Sources/AetherLibdav1d.xcframework/ios-arm64_x86_64-simulator/AetherLibdav1d.framework/AetherLibdav1d
+ac5910285274acd5e17932722b150d3edfa35e24b818334b44cb10ac7d8e4023  Sources/AetherLibdav1d.xcframework/ios-arm64/AetherLibdav1d.framework/AetherLibdav1d
+b6f7af54477e65effd8098e5d9163bb7eea963a2240231030b5b9ce13e0912e8  Sources/AetherLibdav1d.xcframework/macos-arm64_x86_64/AetherLibdav1d.framework/Versions/A/AetherLibdav1d
+0f444cad6f1d90f44a6afa0e4ab6f12798e544e5245e6f7e2414439ce7176e79  Sources/AetherLibdav1d.xcframework/tvos-arm64_x86_64-simulator/AetherLibdav1d.framework/AetherLibdav1d
+ea98249585dfe863bd8cb4503eae95b2e9b42e6de5bbf46c5c52dac53d395fe3  Sources/AetherLibdav1d.xcframework/tvos-arm64/AetherLibdav1d.framework/AetherLibdav1d
+684dc5c3fcf4e2c1ecd5a7b1ed79555b9148d2414e3c486fd16e9ef0447a4ab6  Sources/AetherLibdav1d.xcframework/xros-arm64-simulator/AetherLibdav1d.framework/AetherLibdav1d
+ff3f4d86cb46a2771615cb42b3b7b6b2463d3ac75387924a7b273edba4f0ec26  Sources/AetherLibdav1d.xcframework/xros-arm64/AetherLibdav1d.framework/AetherLibdav1d
+3efd19d7fa7b17f65d97f6eb3a372c6d8170cbfdce6875b1adc8a223969aa1b0  Sources/AetherLibswresample.xcframework/ios-arm64_x86_64-simulator/AetherLibswresample.framework/AetherLibswresample
+4a663cbcf699093afc52ddb27bfc82a36f53432c74c958437051254f0526b824  Sources/AetherLibswresample.xcframework/ios-arm64/AetherLibswresample.framework/AetherLibswresample
+848ad7c042f165260ccec40ca7b67658c40b9ef38ff4f0e3bcfe0b45d921d4a4  Sources/AetherLibswresample.xcframework/macos-arm64_x86_64/AetherLibswresample.framework/Versions/A/AetherLibswresample
+05b83ec8f2d3e13ef9d9e83ddd332b7a3ad508f1377191782d0fa87ec5371e3a  Sources/AetherLibswresample.xcframework/tvos-arm64_x86_64-simulator/AetherLibswresample.framework/AetherLibswresample
+2af6beac16706f641e8e008ea95305b024f2eda94f0b5628882feb46a2ef4142  Sources/AetherLibswresample.xcframework/tvos-arm64/AetherLibswresample.framework/AetherLibswresample
+51e1609de272125adb3b920b9679a812726af91556888b70d6243151d19b9f53  Sources/AetherLibswresample.xcframework/xros-arm64-simulator/AetherLibswresample.framework/AetherLibswresample
+81834671befe1aa487922b4d4ceff5437a565a7f0927497095dce192502576d0  Sources/AetherLibswresample.xcframework/xros-arm64/AetherLibswresample.framework/AetherLibswresample
+a07576987780e885eba7091ddaec218d79048aae818d47699456fb12e67c0c72  Sources/AetherLibswscale.xcframework/ios-arm64_x86_64-simulator/AetherLibswscale.framework/AetherLibswscale
+e1e5e264943777498de145fb32009890d176dbfcbcbcb568191bf9f82d102a00  Sources/AetherLibswscale.xcframework/ios-arm64/AetherLibswscale.framework/AetherLibswscale
+80e1e5fdcad6c93c22a5ac84c573994e745c1f03ef18c1946518c3e7ef4cb3d3  Sources/AetherLibswscale.xcframework/macos-arm64_x86_64/AetherLibswscale.framework/Versions/A/AetherLibswscale
+8223a7e8cf6379bd3f94559271ad566257536f9c1dc67e4f17b6d09e42366e2b  Sources/AetherLibswscale.xcframework/tvos-arm64_x86_64-simulator/AetherLibswscale.framework/AetherLibswscale
+d6f9b77db5312c993f7dd3605859972343327c952d9251ed4b9a05f34210a79d  Sources/AetherLibswscale.xcframework/tvos-arm64/AetherLibswscale.framework/AetherLibswscale
+3bc6a5dfdca9a462f5876be96382a9747d53828ce1efe5dc3c49ed7c5548b426  Sources/AetherLibswscale.xcframework/xros-arm64-simulator/AetherLibswscale.framework/AetherLibswscale
+be73c18a5e09ae3c6caa9b58fa08ea353d7e6e4713a80b21029ebf3920c5a3a8  Sources/AetherLibswscale.xcframework/xros-arm64/AetherLibswscale.framework/AetherLibswscale
+63b68732bf668d61ed0421b03304e6fa7d02952307268acef95d500838251777  Sources/AetherLibzimg.xcframework/ios-arm64_x86_64-simulator/AetherLibzimg.framework/AetherLibzimg
+e6134139e4af24683a72bb705cb621a9ec743db20e3976f7ad1269308f2c5d95  Sources/AetherLibzimg.xcframework/ios-arm64/AetherLibzimg.framework/AetherLibzimg
+6d0637b50c31d22845473d616c43c4512a845f519a9dca01c79fff441df99190  Sources/AetherLibzimg.xcframework/macos-arm64_x86_64/AetherLibzimg.framework/Versions/A/AetherLibzimg
+45d923d93e8798da0ed165a580fab27a860a1b40f5adda0eb0a058e06bf50afe  Sources/AetherLibzimg.xcframework/tvos-arm64_x86_64-simulator/AetherLibzimg.framework/AetherLibzimg
+e043a4caee76e02599b07968f1dcb908207497e77fd72de3428c1b8040e28273  Sources/AetherLibzimg.xcframework/tvos-arm64/AetherLibzimg.framework/AetherLibzimg
+50bb7675d686a1d91504aa80a830fc948d994380ea553b9cd8860da08254a567  Sources/AetherLibzimg.xcframework/xros-arm64-simulator/AetherLibzimg.framework/AetherLibzimg
+cdc993303d18cea33d5314057d52d5bb214b23c688b9efaa4f16df9da2ca2996  Sources/AetherLibzimg.xcframework/xros-arm64/AetherLibzimg.framework/AetherLibzimg
+40df8b9ddf3e86591e1cf12ba31a3035b0ce362a4ca40bbf8f3ecc70105f7ca2  Sources/AetherLibzvbi.xcframework/ios-arm64_x86_64-simulator/AetherLibzvbi.framework/AetherLibzvbi
+3ce909586b0f88b35535cffac4b34203b3b093a2983f820ed118ea4b768aecc3  Sources/AetherLibzvbi.xcframework/ios-arm64/AetherLibzvbi.framework/AetherLibzvbi
+b151d459ce2309486d63ff72eb1a25bb582eea23ea9380eeb7c9dd0f6ea628aa  Sources/AetherLibzvbi.xcframework/macos-arm64_x86_64/AetherLibzvbi.framework/Versions/A/AetherLibzvbi
+07b4eeea1b70099a2f4558cfaedfe0c1c73faac0cfe5c9cc895ff0d528849c59  Sources/AetherLibzvbi.xcframework/tvos-arm64_x86_64-simulator/AetherLibzvbi.framework/AetherLibzvbi
+f0283d0177f58af291d811da0872eb1a36bd5ff395b6d7325ae7d5aca1366dbd  Sources/AetherLibzvbi.xcframework/tvos-arm64/AetherLibzvbi.framework/AetherLibzvbi
+c8565115c78b562317758f4cff2e5261f5df8a56fae197169fd5561dca193507  Sources/AetherLibzvbi.xcframework/xros-arm64-simulator/AetherLibzvbi.framework/AetherLibzvbi
+fe153968b5d7b46437a4949e72053ac57ccddb045168f1f2efc4ad46c74c9863  Sources/AetherLibzvbi.xcframework/xros-arm64/AetherLibzvbi.framework/AetherLibzvbi
