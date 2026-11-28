@@ -1,0 +1,596 @@
+avcodec/dca: dialogue normalisation and dynamic range control
+
+DTS carries a dialogue normalisation gain (DNG, 0 to -31 dB, attenuation
+only) and dynamic range control (DRC) in up to four places, and upstream
+reads none of them: the core frame header (VERNUM and DIALNORM, then an
+8-bit RANGE code per subframe when DYNF is set), the Rev2 auxiliary data
+chunk at the end of the core frame (sync 0x7004C070, DWORD aligned, CRC-16
+protected: an ES downmix scale index, then broadcast metadata with one DRC
+code per subsubframe of 256 samples and DIALNORM_rev2aux), and the EXSS
+audio asset descriptor (nuDRCCode, nuDialNormCode, nuDRC2ChDmixCode, and
+after the decoder navigation data the revision 2 DRC, one code per 256
+reference clock periods). This follows ETSI TS 102 114 V1.6.1.
+
+Parsing. The core header's VERNUM and DIALNORM give the DNG (VERNUM 7:
+-DIALNORM, VERNUM 6: -16 - DIALNORM, any other: 0). The RANGE byte the
+subframe header skipped is stored. The Rev2AUX chunk is searched on 4-byte
+boundaries backward from the end of the core frame down to the end of the
+optional information, and a sync word only counts when the chunk's CRC
+(CCITT, from the size byte through the CRC) is zero, whatever err_detect
+says: the CRC is what confirms the sync. Its broadcast metadata is read only
+when the chunk is larger than 4 bytes. The asset descriptor now keeps its
+DRC and dialnorm codes and reads past the stream ID through the one to one
+mixing fields to the revision 2 DRC; a descriptor that ends before those
+fields (older streams do) is left as it was, so no stream that decoded
+before is refused.
+
+Which value applies. The asset's nuDialNormCode scales all channels of the
+asset, which includes the channels the core carries; the core's fields scale
+the core's output. Applying both would attenuate the core channels twice and
+the extension channels once, so one DNG is chosen per frame for the whole
+output: the asset's when present, else DIALNORM_rev2aux (which takes
+priority over the core header's field), else the core header's. DRC the
+same way: the asset's revision 2 DRC replaces nuDRCCode, nuDRC2ChDmixCode and
+the Rev2AUX DRC; then the asset's nuDRCCode (nuDRC2ChDmixCode instead when
+the decoder outputs a two-channel downmix of a wider asset); then the Rev2AUX
+DRC, which replaces the core's RANGE codes; then the RANGE codes. A DRC
+version other than 1 means no DRC at all. Core-relative positions (subframes,
+subsubframes) are scaled to the output frame length, so an XLL frame at
+twice the core rate gets the same time segments.
+
+Applying. New option "dialnorm" (on by default) applies the DNG; "drc_scale"
+(0 to 1, default 0, the AC-3 decoder's meaning) applies that share of each
+DRC code's dB value. Both act on the decoded frame for every path (XLL,
+fixed and float core, LBR). A change of DNG is interpolated linearly over
+the frame that carries the new value, from the previous frame's gain,
+Coeff[n] = prev + floor((delta * n + N / 2) / N), which is the shift form
+with rounding when N is a power of two. The ramp is on the linear gain in
+Q15 (round(2^15 * 10^(DNG / 20))); the first frame after open or flush
+starts at its own value. DRC changes at its segment boundaries. On S32P the
+gain is applied to the 24-bit samples, on S16P to the 16-bit ones, both as
+(x * g + 2^22) >> 23 with g in Q23 and clipped to the output range; on FLTP
+as a float multiply. With DNG 0 and drc_scale 0 nothing is touched, so the
+output is bit-identical to before on every path.
+
+Exported, read-only: "dialnorm_db", the DNG the last decoded frame carries
+(whether or not "dialnorm" applies it), and "drc_present", whether that frame
+carries DRC.
+
+diff --git a/libavcodec/dca_core.c b/libavcodec/dca_core.c
+index cb1f7b7..9291027 100644
+--- a/libavcodec/dca_core.c
++++ b/libavcodec/dca_core.c
+@@ -147,6 +147,14 @@ static int parse_frame_header(DCACoreDecoder *s)
+     s->sumdiff_front        = h.sumdiff_front;
+     s->sumdiff_surround     = h.sumdiff_surround;
+ 
++    // Dialog normalization gain, defined by encoder software revisions 6 and 7
++    if (h.encoder_rev == 7)
++        s->dialnorm = -h.dn_code;
++    else if (h.encoder_rev == 6)
++        s->dialnorm = -16 - h.dn_code;
++    else
++        s->dialnorm = 0;
++
+     return 0;
+ }
+ 
+@@ -519,7 +527,7 @@ static int parse_subframe_header(DCACoreDecoder *s, int sf,
+ 
+     // Dynamic range coefficient
+     if (s->drc_present && header == HEADER_CORE)
+-        skip_bits(&s->gb, 8);
++        s->drc_code[sf] = get_bits(&s->gb, 8);
+ 
+     // Side information CRC check word
+     if (s->crc_present)
+@@ -1793,6 +1801,71 @@ static int parse_optional_info(DCACoreDecoder *s)
+     return 0;
+ }
+ 
++// The chunk starts on a 4-byte boundary from the start of the core frame.
++// Searched backward from the end of the frame; a sync word only counts with a
++// valid CRC.
++static void parse_rev2aux_data(DCACoreDecoder *s, const uint8_t *data, int start, int end)
++{
++    DCAContext *dca = s->avctx->priv_data;
++    int pos;
++
++    s->rev2aux_present = 0;
++    s->rev2aux_es_dmix_index = -1;
++    s->rev2aux_drc_present = 0;
++    s->rev2aux_dialnorm_present = 0;
++
++    for (pos = (end - 4) & ~3; pos >= FFALIGN(start, 4); pos -= 4) {
++        GetBitContext gb;
++        int size, crc_pos, ncodes, drc, dialnorm, i;
++
++        if (AV_RB32(data + pos) != DCA_SYNCWORD_REV2AUX || pos + 5 > end)
++            continue;
++
++        // Chunk size in bytes, from this field to the CRC inclusive
++        size = (data[pos + 4] >> 1) + 1;
++        if (size < 3 || pos + 4 + size > end)
++            continue;
++        if (av_crc(dca->crctab, 0xffff, data + pos + 4, size))
++            continue;
++
++        init_get_bits8(&gb, data + pos + 4, size - 2);
++        crc_pos = (size - 2) * 8;
++        skip_bits(&gb, 7);
++        s->rev2aux_present = 1;
++
++        // Embedded ES downmix scale index
++        if (get_bits1(&gb))
++            s->rev2aux_es_dmix_index = get_bits(&gb, 8);
++
++        // Broadcast metadata, present only in a chunk larger than 4 bytes
++        if (size <= 4 || !get_bits1(&gb))
++            break;
++
++        drc = get_bits1(&gb);
++        dialnorm = get_bits1(&gb);
++        if (drc)
++            s->rev2aux_drc_version = get_bits(&gb, 4);
++        skip_bits(&gb, -get_bits_count(&gb) & 7);
++
++        // One DRC code per subsubframe of 256 samples
++        ncodes = s->npcmblocks * DCA_PCMBLOCK_SAMPLES / 256;
++        if (drc) {
++            if (ncodes < 1 || ncodes > DCA_SUBFRAMES || get_bits_count(&gb) + ncodes * 8 > crc_pos)
++                break;
++            for (i = 0; i < ncodes; i++)
++                s->rev2aux_drc_code[i] = get_bits(&gb, 8);
++            s->rev2aux_drc_ncodes = ncodes;
++            s->rev2aux_drc_present = 1;
++        }
++
++        if (dialnorm && get_bits_count(&gb) + 5 <= crc_pos) {
++            s->rev2aux_dialnorm = -get_bits(&gb, 5);
++            s->rev2aux_dialnorm_present = 1;
++        }
++        break;
++    }
++}
++
+ int ff_dca_core_parse(DCACoreDecoder *s, const uint8_t *data, int size)
+ {
+     int ret;
+@@ -1817,6 +1890,8 @@ int ff_dca_core_parse(DCACoreDecoder *s, const uint8_t *data, int size)
+     if (s->frame_size > size)
+         s->frame_size = size;
+ 
++    parse_rev2aux_data(s, data, (get_bits_count(&s->gb) + 7) >> 3, s->frame_size);
++
+     if (ff_dca_seek_bits(&s->gb, s->frame_size * 8)) {
+         av_log(s->avctx, AV_LOG_ERROR, "Read past end of core frame\n");
+         if (s->avctx->err_recognition & AV_EF_EXPLODE)
+diff --git a/libavcodec/dca_core.h b/libavcodec/dca_core.h
+index 347566d..57a15e9 100644
+--- a/libavcodec/dca_core.h
++++ b/libavcodec/dca_core.h
+@@ -121,6 +121,7 @@ typedef struct DCACoreDecoder {
+     int     es_format;          ///< Extended surround (ES) mastering flag
+     int     sumdiff_front;      ///< Front sum/difference flag
+     int     sumdiff_surround;   ///< Surround sum/difference flag
++    int     dialnorm;           ///< Dialog normalization gain in dB, 0 to -31
+ 
+     // Primary audio coding header
+     int         nsubframes;     ///< Number of subframes
+@@ -144,12 +145,23 @@ typedef struct DCACoreDecoder {
+     int32_t     scale_factors[DCA_CHANNELS][DCA_SUBBANDS][2];               ///< Scale factors (2x for transients and X96)
+     int8_t      joint_scale_sel[DCA_CHANNELS];                              ///< Joint subband codebook select
+     int32_t     joint_scale_factors[DCA_CHANNELS][DCA_SUBBANDS_X96];        ///< Scale factors for joint subband coding
++    uint8_t     drc_code[DCA_SUBFRAMES];        ///< Dynamic range coefficient code for each subframe
+ 
+     // Auxiliary data
+     int     prim_dmix_embedded; ///< Auxiliary dynamic downmix flag
+     int     prim_dmix_type;     ///< Auxiliary primary channel downmix type
+     int     prim_dmix_coeff[DCA_DMIX_CHANNELS_MAX * DCA_CORE_CHANNELS_MAX]; ///< Dynamic downmix code coefficients
+ 
++    // Rev2 auxiliary data chunk
++    int     rev2aux_present;            ///< Chunk found and its CRC verified
++    int     rev2aux_es_dmix_index;      ///< Embedded ES downmix scale index, -1 if absent
++    int     rev2aux_drc_present;        ///< DRC metadata present flag
++    int     rev2aux_drc_version;        ///< DRC version
++    int     rev2aux_drc_ncodes;         ///< Number of DRC codes, one per subsubframe of 256 samples
++    uint8_t rev2aux_drc_code[DCA_SUBFRAMES];    ///< DRC codes
++    int     rev2aux_dialnorm_present;   ///< Dialog normalization metadata present flag
++    int     rev2aux_dialnorm;           ///< Dialog normalization gain in dB, 0 to -31
++
+     // Core extensions
+     int     ext_audio_mask;     ///< Bit mask of fully decoded core extensions
+ 
+diff --git a/libavcodec/dca_exss.c b/libavcodec/dca_exss.c
+index e873088..5b408fd 100644
+--- a/libavcodec/dca_exss.c
++++ b/libavcodec/dca_exss.c
+@@ -59,7 +59,8 @@ static void parse_lbr_parameters(DCAExssParser *s, DCAExssAsset *asset)
+ 
+ static int parse_descriptor(DCAExssParser *s, DCAExssAsset *asset)
+ {
+-    int i, j, drc_present, descr_size, descr_pos = get_bits_count(&s->gb);
++    int i, j, mix_metadata_present = 0, descr_size, descr_pos = get_bits_count(&s->gb);
++    GetBitContext gb_tail;
+ 
+     // Size of audio asset descriptor in bytes
+     descr_size = get_bits(&s->gb, 9) + 1;
+@@ -164,23 +165,25 @@ static int parse_descriptor(DCAExssParser *s, DCAExssAsset *asset)
+     //
+ 
+     // Dynamic range coefficient presence flag
+-    drc_present = get_bits1(&s->gb);
++    asset->drc_present = get_bits1(&s->gb);
+ 
+     // Code for dynamic range coefficient
+-    if (drc_present)
+-        skip_bits(&s->gb, 8);
++    if (asset->drc_present)
++        asset->drc_code = get_bits(&s->gb, 8);
+ 
+     // Dialog normalization presence flag
+-    if (get_bits1(&s->gb))
++    if (asset->dialnorm_present = get_bits1(&s->gb))
+         // Dialog normalization code
+-        skip_bits(&s->gb, 5);
++        asset->dialnorm = -(int)get_bits(&s->gb, 5);
+ 
+     // DRC for stereo downmix
+-    if (drc_present && asset->embedded_stereo)
+-        skip_bits(&s->gb, 8);
++    if (asset->drc_present && asset->embedded_stereo)
++        asset->drc_2ch_dmix_code = get_bits(&s->gb, 8);
++    else
++        asset->drc_2ch_dmix_code = -1;
+ 
+     // Mixing metadata presence flag
+-    if (s->mix_metadata_enabled && get_bits1(&s->gb)) {
++    if (s->mix_metadata_enabled && (mix_metadata_present = get_bits1(&s->gb))) {
+         int nchannels_dmix;
+ 
+         // External mixing flag
+@@ -303,11 +306,40 @@ static int parse_descriptor(DCAExssParser *s, DCAExssAsset *asset)
+         // DTS-HD stream ID
+         asset->hd_stream_id = get_bits(&s->gb, 3);
+ 
++    // The fields up to the revision 2 DRC metadata are only read for that
++    // metadata: a descriptor that ends before them keeps the stream decodable
++    gb_tail = s->gb;
++    asset->drc_rev2_present = 0;
++
+     // One to one mixing flag
+-    // Per channel main audio scaling flag
+-    // Main audio scaling codes
++    if (asset->one_to_one_map_ch_to_spkr && s->mix_metadata_enabled && !mix_metadata_present
++        && get_bits1(&s->gb)) {
++        // Per channel main audio scaling flag
++        // Main audio scaling codes
++        if (get_bits1(&s->gb))
++            for (i = 0; i < s->nmixoutconfigs; i++)
++                skip_bits_long(&s->gb, 6 * s->nmixoutchs[i]);
++        else
++            skip_bits_long(&s->gb, 6 * s->nmixoutconfigs);
++    }
++
+     // Decode asset in secondary decoder flag
+-    // Revision 2 DRC metadata
++    skip_bits1(&s->gb);
++
++    // Revision 2 DRC metadata, one code per 256 reference clock periods
++    if (get_bits1(&s->gb) && s->frame_duration) {
++        asset->drc_rev2_version = get_bits(&s->gb, 4);
++        asset->drc_rev2_ncodes = s->frame_duration / 256;
++        for (i = 0; i < asset->drc_rev2_ncodes; i++)
++            asset->drc_rev2_code[i] = get_bits(&s->gb, 8);
++        asset->drc_rev2_present = 1;
++    }
++
++    if (get_bits_count(&s->gb) > descr_pos + descr_size * 8) {
++        s->gb = gb_tail;
++        asset->drc_rev2_present = 0;
++    }
++
+     // Reserved
+     // Zero pad
+     if (ff_dca_seek_bits(&s->gb, descr_pos + descr_size * 8)) {
+@@ -421,7 +453,7 @@ int ff_dca_exss_parse(DCAExssParser *s, const uint8_t *data, int size)
+         skip_bits(&s->gb, 2);
+ 
+         // Extension substream frame duration
+-        skip_bits(&s->gb, 3);
++        s->frame_duration = 512 * (get_bits(&s->gb, 3) + 1);
+ 
+         // Timecode presence flag
+         if (get_bits1(&s->gb))
+diff --git a/libavcodec/dca_exss.h b/libavcodec/dca_exss.h
+index 9e91b00..b0b8057 100644
+--- a/libavcodec/dca_exss.h
++++ b/libavcodec/dca_exss.h
+@@ -41,6 +41,16 @@ typedef struct DCAExssAsset {
+     int     spkr_mask;                  ///< Loudspeaker activity mask
+     int     representation_type;        ///< Representation type
+ 
++    int     drc_present;        ///< Dynamic range coefficient presence flag
++    int     drc_code;           ///< Code for dynamic range coefficient
++    int     drc_2ch_dmix_code;  ///< Code for dynamic range coefficient of the stereo downmix, -1 if absent
++    int     dialnorm_present;   ///< Dialog normalization presence flag
++    int     dialnorm;           ///< Dialog normalization gain in dB, 0 to -31
++    int     drc_rev2_present;   ///< Revision 2 DRC metadata presence flag
++    int     drc_rev2_version;   ///< Revision 2 DRC version
++    int     drc_rev2_ncodes;    ///< Number of revision 2 DRC codes, one per 256 reference clock periods
++    uint8_t drc_rev2_code[16];  ///< Revision 2 DRC codes
++
+     int     coding_mode;        ///< Coding mode for the asset
+     int     extension_mask;     ///< Coding components used in asset
+ 
+@@ -77,6 +87,7 @@ typedef struct DCAExssParser {
+     int     exss_size;          ///< Number of bytes of extension substream
+ 
+     int     static_fields_present;  ///< Per stream static fields presence flag
++    int     frame_duration;         ///< Frame duration in reference clock periods
+     int     npresents;  ///< Number of defined audio presentations
+     int     nassets;    ///< Number of audio assets in extension substream
+ 
+diff --git a/libavcodec/dca_syncwords.h b/libavcodec/dca_syncwords.h
+index 649bbd9..c46fc43 100644
+--- a/libavcodec/dca_syncwords.h
++++ b/libavcodec/dca_syncwords.h
+@@ -32,6 +32,7 @@
+ #define    DCA_SYNCWORD_SUBSTREAM            0x64582025U
+ #define    DCA_SYNCWORD_SUBSTREAM_CORE       0x02B09261U
+ #define    DCA_SYNCWORD_REV1AUX              0x9A1105A0U
++#define    DCA_SYNCWORD_REV2AUX              0x7004C070U
+ 
+ #define    DCA_SYNCWORD_XLL_X                0x02000850U
+ #define    DCA_SYNCWORD_XLL_X_IMAX           0xF14000D0U
+diff --git a/libavcodec/dcadec.c b/libavcodec/dcadec.c
+index 66d58f6..ac2437d 100644
+--- a/libavcodec/dcadec.c
++++ b/libavcodec/dcadec.c
+@@ -18,6 +18,7 @@
+  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+  */
+ 
++#include "libavutil/ffmath.h"
+ #include "libavutil/mem.h"
+ #include "libavutil/opt.h"
+ #include "libavutil/channel_layout.h"
+@@ -148,6 +149,183 @@ void ff_dca_downmix_to_stereo_float(AVFloatDSPContext *fdsp, float **samples,
+     }
+ }
+ 
++#define DCA_GAIN_SEGMENTS_MAX   16
++
++// round(2^15 * 10^(-n / 20)) for n = 0 to 31 dB
++static const uint16_t dialnorm_gain_tab[32] = {
++    32768, 29205, 26029, 23198, 20675, 18427, 16423, 14637,
++    13045, 11627, 10362,  9235,  8231,  7336,  6538,  5827,
++     5193,  4629,  4125,  3677,  3277,  2920,  2603,  2320,
++     2068,  1843,  1642,  1464,  1305,  1163,  1036,   924,
++};
++
++typedef struct DCAGainSegment {
++    int end;    ///< First sample after the segment
++    int code;   ///< Dynamic range code, 0.25 dB steps from -31.75 dB
++} DCAGainSegment;
++
++// Dialog normalization gain of the frame in dB: the asset's value applies to
++// every channel of the asset; without it the Rev2AUX value, then the core
++// header's
++static int frame_dialnorm(DCAContext *s, DCAExssAsset *asset, int core_used)
++{
++    if (asset && asset->dialnorm_present)
++        return asset->dialnorm;
++    if (core_used && s->core.rev2aux_dialnorm_present)
++        return s->core.rev2aux_dialnorm;
++    if (core_used)
++        return s->core.dialnorm;
++    return 0;
++}
++
++// Dynamic range codes of the frame as segments over its nsamples output
++// samples. Returns the number of segments, 0 without DRC, or -1 when the
++// stream carries DRC of a version this decoder does not know, which means no
++// DRC at all.
++static int frame_drc(DCAContext *s, DCAExssAsset *asset, int core_used,
++                     int nsamples, int stereo_dmix, DCAGainSegment *seg)
++{
++    DCACoreDecoder *core = &s->core;
++    int i, n, core_samples = core->npcmblocks * DCA_PCMBLOCK_SAMPLES;
++
++    if (asset && asset->drc_rev2_present) {
++        if (asset->drc_rev2_version != 1)
++            return -1;
++        for (i = 0; i < asset->drc_rev2_ncodes; i++) {
++            seg[i].end  = (int)((int64_t)nsamples * (i + 1) / asset->drc_rev2_ncodes);
++            seg[i].code = asset->drc_rev2_code[i];
++        }
++        return asset->drc_rev2_ncodes;
++    }
++
++    if (asset && asset->drc_present) {
++        seg[0].end  = nsamples;
++        seg[0].code = stereo_dmix && asset->drc_2ch_dmix_code >= 0 ? asset->drc_2ch_dmix_code
++                                                                  : asset->drc_code;
++        return 1;
++    }
++
++    if (!core_used || core_samples <= 0)
++        return 0;
++
++    if (core->rev2aux_drc_present) {
++        if (core->rev2aux_drc_version != 1)
++            return -1;
++        for (i = 0; i < core->rev2aux_drc_ncodes; i++) {
++            seg[i].end  = (int)((int64_t)nsamples * (i + 1) / core->rev2aux_drc_ncodes);
++            seg[i].code = core->rev2aux_drc_code[i];
++        }
++        return core->rev2aux_drc_ncodes;
++    }
++
++    if (core->drc_present) {
++        for (i = 0, n = 0; i < core->nsubframes; i++) {
++            n += core->nsubsubframes[i] * DCA_SUBBAND_SAMPLES * DCA_PCMBLOCK_SAMPLES;
++            seg[i].end  = (int)((int64_t)nsamples * FFMIN(n, core_samples) / core_samples);
++            seg[i].code = core->drc_code[i];
++        }
++        if (core->nsubframes > 0)
++            seg[core->nsubframes - 1].end = nsamples;
++        return core->nsubframes;
++    }
++
++    return 0;
++}
++
++// Linear interpolation from the previous frame's value to this frame's over
++// the frame, so the new value is reached at the start of the next frame
++static int ramp_gain(int prev, int next, int n, int nsamples)
++{
++    int64_t num = (int64_t)(next - prev) * n + nsamples / 2;
++    int64_t q = num / nsamples;
++
++    if (num % nsamples < 0)
++        q--;
++    return prev + (int)q;
++}
++
++static void apply_gain(DCAContext *s, AVFrame *frame, int dng_prev, int dng_next,
++                       const DCAGainSegment *seg, int nseg)
++{
++    int nsamples = frame->nb_samples;
++    int nchannels = frame->ch_layout.nb_channels;
++    DCAGainSegment whole = { nsamples, 0 };
++    int i, n, ch, start;
++
++    if (!nseg) {
++        seg  = &whole;
++        nseg = 1;
++    }
++
++    for (i = 0, start = 0; i < nseg; start = seg[i++].end) {
++        int end = FFMIN(seg[i].end, nsamples);
++        double lin = 1.0;
++        int32_t gain23 = 1 << 23;
++
++        if (seg != &whole) {
++            lin    = ff_exp10((seg[i].code * 0.25 - 31.75) * s->drc_scale / 20.0);
++            gain23 = lrint(lin * (1 << 23));
++        }
++
++        if (dng_prev == dng_next && dng_next == 1 << 15 && gain23 == 1 << 23)
++            continue;
++
++        for (n = start; n < end; n++) {
++            int dng = dng_prev == dng_next ? dng_next : ramp_gain(dng_prev, dng_next, n, nsamples);
++            int64_t g = ((int64_t)dng * gain23 + (1 << 14)) >> 15;
++
++            switch (frame->format) {
++            case AV_SAMPLE_FMT_S16P:
++                for (ch = 0; ch < nchannels; ch++) {
++                    int16_t *plane = (int16_t *)frame->extended_data[ch];
++                    plane[n] = av_clip_int16((plane[n] * g + (1 << 22)) >> 23);
++                }
++                break;
++            case AV_SAMPLE_FMT_S32P:
++                for (ch = 0; ch < nchannels; ch++) {
++                    int32_t *plane = (int32_t *)frame->extended_data[ch];
++                    int64_t v = ((int64_t)(plane[n] >> 8) * g + (1 << 22)) >> 23;
++                    plane[n] = av_clip_intp2(v, 23) * (1 << 8);
++                }
++                break;
++            case AV_SAMPLE_FMT_FLTP: {
++                float f = dng * (1.0 / (1 << 15)) * lin;
++                for (ch = 0; ch < nchannels; ch++) {
++                    float *plane = (float *)frame->extended_data[ch];
++                    plane[n] *= f;
++                }
++                break;
++            }
++            }
++        }
++    }
++}
++
++// Dialog normalization and dynamic range control of the decoded frame
++static void dcadec_apply_gains(DCAContext *s, AVFrame *frame)
++{
++    DCAExssAsset *asset = (s->packet & DCA_PACKET_EXSS) ? &s->exss.assets[0] : NULL;
++    int core_used = (s->packet & DCA_PACKET_CORE) && !(s->packet & DCA_PACKET_LBR);
++    int stereo_dmix = s->request_channel_layout == DCA_SPEAKER_LAYOUT_STEREO &&
++                      frame->ch_layout.nb_channels == 2 && asset && asset->nchannels_total > 2;
++    DCAGainSegment seg[DCA_GAIN_SEGMENTS_MAX];
++    int nseg, dng_next, dng_prev;
++
++    nseg = frame_drc(s, asset, core_used, frame->nb_samples, stereo_dmix, seg);
++    s->drc_found = nseg != 0;
++    s->dialnorm_db = frame_dialnorm(s, asset, core_used);
++
++    if (nseg < 0 || s->drc_scale <= 0.0f)
++        nseg = 0;
++
++    dng_next = s->dialnorm ? dialnorm_gain_tab[-s->dialnorm_db] : 1 << 15;
++    dng_prev = s->dialnorm_gain ? s->dialnorm_gain : dng_next;
++    s->dialnorm_gain = dng_next;
++
++    if (frame->nb_samples > 0)
++        apply_gain(s, frame, dng_prev, dng_next, seg, nseg);
++}
++
+ static int dcadec_decode_frame(AVCodecContext *avctx, AVFrame *frame,
+                                int *got_frame_ptr, AVPacket *avpkt)
+ {
+@@ -293,6 +471,8 @@ static int dcadec_decode_frame(AVCodecContext *avctx, AVFrame *frame,
+         return AVERROR_INVALIDDATA;
+     }
+ 
++    dcadec_apply_gains(s, frame);
++
+     *got_frame_ptr = 1;
+ 
+     return avpkt->size;
+@@ -307,6 +487,7 @@ static av_cold void dcadec_flush(AVCodecContext *avctx)
+     ff_dca_lbr_flush(&s->lbr);
+ 
+     s->packet &= DCA_PACKET_MASK;
++    s->dialnorm_gain = 0;
+ }
+ 
+ static av_cold int dcadec_close(AVCodecContext *avctx)
+@@ -401,6 +582,20 @@ static const AVOption dcadec_options[] = {
+         OFFSET(x_presentation), AV_OPT_TYPE_INT, { .i64 = 0 }, 0, 0xff,
+         PARAM | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
+ 
++    { "dialnorm", "Apply the dialog normalization gain the stream carries (attenuation only, 0 to -31 dB)",
++        OFFSET(dialnorm), AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0, 1, PARAM },
++
++    { "drc_scale", "Share of the stream's dynamic range control to apply: 0 none, 1 full",
++        OFFSET(drc_scale), AV_OPT_TYPE_FLOAT, { .dbl = 0.0 }, 0.0, 1.0, PARAM },
++
++    { "dialnorm_db", "Dialog normalization gain in dB the last decoded frame carries, applied with dialnorm",
++        OFFSET(dialnorm_db), AV_OPT_TYPE_INT, { .i64 = 0 }, -31, 0,
++        PARAM | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
++
++    { "drc_present", "Whether the last decoded frame carries dynamic range control",
++        OFFSET(drc_found), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1,
++        PARAM | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
++
+     { NULL }
+ };
+ 
+diff --git a/libavcodec/dcadec.h b/libavcodec/dcadec.h
+index 1c14a56..676cf47 100644
+--- a/libavcodec/dcadec.h
++++ b/libavcodec/dcadec.h
+@@ -74,6 +74,12 @@ typedef struct DCAContext {
+     AVChannelLayout downmix_layout;
+     int     x_heights;              ///< Decode the DTS:X height channels
+     int     x_presentation;         ///< Presentation of the last decoded heights (exported)
++
++    int     dialnorm;               ///< Apply dialog normalization
++    float   drc_scale;              ///< Share of the dynamic range control to apply, 0 to 1
++    int     dialnorm_db;            ///< Dialog normalization gain of the last frame in dB (exported)
++    int     drc_found;              ///< Last frame carried dynamic range control (exported)
++    int     dialnorm_gain;          ///< Dialog normalization gain of the previous frame, Q15; 0 if none
+ } DCAContext;
+ 
+ int ff_dca_set_channel_layout(AVCodecContext *avctx, int *ch_remap, int dca_mask);

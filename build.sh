@@ -1651,6 +1651,32 @@ patch_ffmpeg_dca_x_heights() {
     }
 }
 
+patch_ffmpeg_dca_dialnorm_drc() {
+    # DTS dialogue normalisation and dynamic range control, as the DTS specification has them. The dca
+    # decoder parses every gain field upstream skips (core VERNUM/DIALNORM and RANGE, the
+    # CRC-verified Rev2AUX chunk, the EXSS asset's DRC, dialnorm and revision 2 DRC), picks one
+    # dialnorm gain and one DRC source per frame by the spec's precedence, and applies them to
+    # the decoded frame: option "dialnorm" (on by default, attenuation only, interpolated over
+    # the frame that changes it) and "drc_scale" (0 to 1, default 0). A frame with a 0 dB gain
+    # and drc_scale 0 is left untouched, so such output is bit-identical to before. The values
+    # are exported read-only as "dialnorm_db" and "drc_present". Applies after
+    # patch_ffmpeg_dca_x_heights (dcadec.c, dcadec.h). The patch header explains the choices.
+    local P="${SCRIPT_DIR}/patches/dca-dialnorm-drc.patch"
+    local -a files=(libavcodec/dca_core.c libavcodec/dca_core.h libavcodec/dca_exss.c libavcodec/dca_exss.h libavcodec/dca_syncwords.h)
+    if grep -q 'dialnorm_gain_tab' "${FFMPEG_SRC}/libavcodec/dcadec.c"; then
+        return
+    fi
+    # patch_ffmpeg_dca_x_heights starting over took this patch's dcadec changes with it
+    if grep -q 'parse_rev2aux_data' "${FFMPEG_SRC}/libavcodec/dca_core.c"; then
+        git -C "${FFMPEG_SRC}" checkout -- "${files[@]}"
+    fi
+    echo "→ Patching FFmpeg: DTS dialogue normalisation and dynamic range control"
+    git -C "${FFMPEG_SRC}" apply "${P}" || {
+        echo "ERROR: DTS dialnorm and DRC patch did not apply (upstream source changed?)"
+        exit 1
+    }
+}
+
 patch_ffmpeg_av1_delayed_rap() {
     # AetherEngine #931 (FFmpeg PR 25607). A forward key frame encode opens each GOP with a
     # Temporal Unit holding a Sequence Header and a HIDDEN Key Frame (show_frame = 0). When
@@ -1884,6 +1910,7 @@ patch_ffmpeg_mpegts_mpeg1_probe
 patch_ffmpeg_eac3_dec3
 patch_ffmpeg_movenc_fragment_end
 patch_ffmpeg_dca_x_heights
+patch_ffmpeg_dca_dialnorm_drc
 patch_ffmpeg_av1_delayed_rap
 patch_ffmpeg_matroska_skip_attachments
 patch_ffmpeg_matroska_byte_seek_done
